@@ -1,5 +1,5 @@
 import postgres from "postgres";
-import { streak, type MonthLedger } from "@meridian/core/budget";
+import { cycleMonthOf, streak, type MonthLedger } from "@meridian/core/budget";
 import { buildModel, type CategoryModel } from "@meridian/core/categorize";
 import { anomalies, forecast, goalProgress, insights, pace, project, type Goal } from "@meridian/core/insights";
 import { cutPanel, meatBudgetCents, meatTotals, type MeatCut, type MeatPurchase, type MeatTarget } from "@meridian/core/meat";
@@ -252,7 +252,7 @@ export async function getMonthView(userId: number, month: string, today: Date) {
   // the streak's ledgers alike.
   const spendsByMonth = new Map<string, DbSpend[]>();
   for (const s of history) {
-    const m = s.spent_on.slice(0, 7);
+    const m = cycleMonthOf(s.spent_on);
     const arr = spendsByMonth.get(m);
     if (arr) arr.push(s);
     else spendsByMonth.set(m, [s]);
@@ -267,7 +267,7 @@ export async function getMonthView(userId: number, month: string, today: Date) {
 
   // Forecasting a month that isn't the current one would be hindsight, not a
   // projection — project() draws the same line.
-  const isCurrent = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}` === month;
+  const isCurrent = cycleMonthOf(today) === month;
   // getMonthlyBaselines() returns every month; forecast() takes past *complete*
   // months only, chronological (see insights.ts). This filter used to live in
   // the SQL as `where month < ${month}` — without it here, billNoise() swallows

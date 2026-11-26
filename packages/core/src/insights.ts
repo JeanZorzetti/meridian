@@ -2,7 +2,7 @@
 // the plain-text lines the UI shows. Pure — no I/O, integer cents throughout.
 // Every number here is arithmetic over the user's own rows; nothing is generated.
 
-import { centsToBRL, type Bill, type Spend, type Summary } from "./budget.ts";
+import { centsToBRL, cycleMonthOf, dayOfCycle, dueDateIn, type Bill, type Spend, type Summary } from "./budget.ts";
 
 export interface InsightBill extends Bill {
   due_day?: number | null;
@@ -27,10 +27,9 @@ export interface Projection {
  *  ponytail: linear extrapolation of the mean daily burn — no weekday/payday
  *  seasonality. Exponential smoothing if the history ever gets long enough. */
 export function project(summary: Summary, month: string, today: Date): Projection | null {
-  const [y, m] = month.split("-").map(Number);
-  if (today.getFullYear() !== y || today.getMonth() + 1 !== m) return null;
+  if (cycleMonthOf(today) !== month) return null;
 
-  const days_elapsed = today.getDate();
+  const days_elapsed = dayOfCycle(month, today);
   if (days_elapsed < 3) return null; // 1-2 days of data is noise, not a pace
 
   const daily_burn_cents = Math.floor(summary.spent_cents / days_elapsed);
@@ -56,11 +55,10 @@ export interface Pace {
  *  Arithmetic over the burndown summarize() already built, not a projection:
  *  no "~", no band, nothing hedged. */
 export function pace(summary: Summary, month: string, today: Date): Pace | null {
-  const [y, m] = month.split("-").map(Number);
-  if (today.getFullYear() !== y || today.getMonth() + 1 !== m) return null;
+  if (cycleMonthOf(today) !== month) return null;
   if (summary.per_day_start_cents <= 0) return null;
 
-  const d = today.getDate();
+  const d = dayOfCycle(month, today);
   const point = summary.burndown[d - 1];
   if (!point) return null;
   // The ideal line runs from sobra on day 0 to 0 on the last day, so by the end
@@ -395,7 +393,7 @@ export function insights(
   opts: { pool_month?: string } = {},
 ): string[] {
   const lines: string[] = [];
-  const [y, m] = month.split("-").map(Number);
+  const [, m] = month.split("-").map(Number);
   const monthName = MONTH_NAMES[m - 1];
   const poolName = opts.pool_month ? MONTH_NAMES[Number(opts.pool_month.split("-")[1]) - 1] : null;
 
@@ -440,14 +438,20 @@ export function insights(
   const unpaid = bills.filter((b) => !b.paid);
   if (unpaid.length) {
     const total = unpaid.reduce((a, b) => a + (b.actual_cents ?? b.planned_cents), 0);
-    // Only count a bill as "next" if it hasn't come due yet; day 0 for a month
-    // that isn't the current one means every due day still counts.
-    const todayDay = today.getFullYear() === y && today.getMonth() + 1 === m ? today.getDate() : 0;
+    // Only count a bill as "next" if it hasn't come due yet; for a month that
+    // isn't the current one every due date still counts. Due days are placed
+    // inside the financial month (dia 3 de «novembro» cai em dezembro) so they
+    // sort by when they actually fall, not by the number.
+    const todayIso = cycleMonthOf(today) === month
+      ? `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`
+      : "";
     const upcoming = unpaid
       .map((b) => b.due_day)
-      .filter((d): d is number => d != null && d >= todayDay)
-      .sort(asc);
-    const next = upcoming.length ? ` — a próxima vence dia ${upcoming[0]}` : "";
+      .filter((d): d is number => d != null)
+      .map((d) => ({ d, on: dueDateIn(month, d) }))
+      .filter((x) => x.on >= todayIso)
+      .sort((a, b) => a.on.localeCompare(b.on));
+    const next = upcoming.length ? ` — a próxima vence dia ${upcoming[0].d}` : "";
     const verb = unpaid.length === 1 ? "conta em aberto soma" : "contas em aberto somam";
     lines.push(`${unpaid.length} ${verb} ${centsToBRL(total)}${next}.`);
   }

@@ -2,6 +2,7 @@ import type { APIRoute } from "astro";
 import { getCategoryModel, sql } from "@meridian/db";
 import { classifyWithLLM } from "../../../lib/classify-llm.ts";
 import { json, isDate } from "../../../lib/api.ts";
+import { cycleMonthOf } from "@meridian/core/budget";
 
 export const prerender = false;
 
@@ -33,7 +34,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
 
   const [row] = await sql`insert into daily_spends ${sql({
     user_id: user.id,
-    month: b.spent_on.slice(0, 7),
+    month: cycleMonthOf(b.spent_on), // mês financeiro (vira no dia 5), não o do calendário
     spent_on: b.spent_on,
     amount_cents: amount,
     category,

@@ -7,6 +7,7 @@
 // As linhas estão escritas aqui de propósito: são 2 compras e 4 desejos, e uma das
 // compras precisa de correção manual — a planilha não é fonte fiel dela.
 import postgres from "postgres";
+import { cycleMonthOf } from "@meridian/core/budget";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -43,7 +44,7 @@ for (const p of purchases) {
   if (dup) continue;
   nPurchases++;
   if (COMMIT) await sql`insert into meat_purchases (user_id, month, spent_on, cut_id, grams, paid_cents)
-    values (${user.id}, ${p.spent_on.slice(0, 7)}, ${p.spent_on}, ${cut.id}, ${p.grams}, ${p.paid_cents})`;
+    values (${user.id}, ${cycleMonthOf(p.spent_on)}, ${p.spent_on}, ${cut.id}, ${p.grams}, ${p.paid_cents})`;
 }
 let order = 0;
 for (const w of wishes) {

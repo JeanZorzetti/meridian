@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { brlToCents, centsToBRL, type Streak, type Summary } from "@meridian/core/budget";
+import { brlToCents, centsToBRL, cycleEnd, cycleMonthOf, cycleStart, dayOfCycle, dueDateIn, type Streak, type Summary } from "@meridian/core/budget";
 import { CATEGORIES } from "@meridian/core/categorize";
 import type { Anomaly, GoalView, MonthForecast, Pace, Projection } from "@meridian/core/insights";
 import { interestOf, invoiceMonth, type CardPool } from "@meridian/core/cards";
@@ -78,6 +78,16 @@ function monthShort(m: string) {
   const [y, mm] = m.split("-").map(Number);
   return new Date(y, mm - 1, 1).toLocaleDateString("pt-BR", { month: "short" }).replace(".", "");
 }
+/** '2026-12-04' → '04/12'. */
+function dayMonth(iso: string) {
+  return `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+}
+/** A data que o formulário de um mês começa: hoje, se hoje está nele; senão o
+ *  primeiro dia do mês financeiro (o dia da virada). */
+function defaultDateIn(month: string) {
+  const t = todayISO();
+  return cycleMonthOf(t) === month ? t : cycleStart(month);
+}
 function todayISO() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -134,8 +144,9 @@ function MoneyInput({
 // ---- due-date badge: only surfaces when it matters (overdue / due soon) ----
 function dueBadge(month: string, dueDay: number | null, paid: boolean) {
   if (paid || dueDay == null) return null;
-  const [y, m] = month.split("-").map(Number);
-  const due = new Date(y, m - 1, dueDay);
+  // The bill's day placed inside the financial month: dia 3 de «novembro» é 03/12.
+  const [y, m, d] = dueDateIn(month, dueDay).split("-").map(Number);
+  const due = new Date(y, m - 1, d);
   const t = new Date();
   const today = new Date(t.getFullYear(), t.getMonth(), t.getDate());
   const days = Math.round((due.getTime() - today.getTime()) / 86400000);
@@ -175,9 +186,9 @@ function Burndown({ summary, month, projection }: {
   const ideal = `M ${x(0)},${y(summary.sobra_cents)} L ${x(pts.length - 1)},${y(0)}`;
   const zeroY = y(0);
 
-  const [ty, tm] = [new Date().getFullYear(), new Date().getMonth() + 1];
-  const [y0, m0] = month.split("-").map(Number);
-  const todayI = ty === y0 && tm === m0 ? new Date().getDate() - 1 : -1;
+  // Day index inside the financial month (05/11 is index 0 of «novembro»).
+  const now = new Date();
+  const todayI = cycleMonthOf(now) === month ? dayOfCycle(month, now) - 1 : -1;
 
   // Where today's pace lands by month end. project() only returns non-null for
   // the current month, so todayI is always a real index here.
@@ -324,7 +335,7 @@ export default function BudgetApp({ initial, username }: { initial: MonthData; u
             className="border-border hover:bg-accent flex h-8 w-8 items-center justify-center rounded-md border text-sm">‹</button>
           {/* native month picker — jump to any month with zero JS */}
           <input type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)}
-            aria-label={monthLabel(month)}
+            aria-label={monthLabel(month)} title={`${dayMonth(cycleStart(month))} a ${dayMonth(cycleEnd(month))}`}
             className="border-border bg-surface-1 tnum h-8 rounded-md border px-2 text-center text-sm font-medium outline-none" />
           <button aria-label="próximo mês" onClick={() => setMonth(shiftMonth(month, 1))}
             className="border-border hover:bg-accent flex h-8 w-8 items-center justify-center rounded-md border text-sm">›</button>
@@ -371,7 +382,7 @@ export default function BudgetApp({ initial, username }: { initial: MonthData; u
                   {centsToBRL(h.per_day_cents)}
                 </p>
                 <p className="text-muted-foreground mt-3 text-sm">
-                  <span className="tnum">{h.days_remaining}</span> {h.days_remaining === 1 ? "dia restante" : "dias restantes"} ·
+                  <span className="tnum">{h.days_remaining}</span> {h.days_remaining === 1 ? "dia restante" : "dias restantes"} (o mês vai até {dayMonth(cycleEnd(month))}) ·
                   baseline <span className="tnum">{centsToBRL(h.per_day_start_cents)}</span>/dia
                 </p>
                 {pool && (
@@ -555,7 +566,10 @@ function BillsPanel({ month, groups, incomes, cards, invoices, act }: {
 
       {groups.map(([cat, bills]) => {
         const subtotal = bills.reduce((a, b) => a + (b.actual_cents ?? b.planned_cents), 0);
-        const sorted = [...bills].sort((a, b) => (a.due_day ?? 99) - (b.due_day ?? 99));
+        // By when each bill falls inside the financial month, not by the number:
+        // dia 3 vem depois do dia 28, porque o mês vira no dia 5.
+        const dueKey = (d: number | null) => (d == null ? "9999" : dueDateIn(month, d));
+        const sorted = [...bills].sort((a, b) => dueKey(a.due_day).localeCompare(dueKey(b.due_day)));
         return (
           <div key={cat}>
             <div className="bg-surface-1/40 border-border flex items-center justify-between border-b px-4 py-1.5">
@@ -1153,11 +1167,11 @@ function MeatPanel({ month, meat, act }: {
   const [adding, setAdding] = useState(false);
   const [showCuts, setShowCuts] = useState(false);
   const [cutId, setCutId] = useState("");
-  const [date, setDate] = useState(todayISO().startsWith(month) ? todayISO() : `${month}-01`);
+  const [date, setDate] = useState(defaultDateIn(month));
   const [qty, setQty] = useState("");
   const [unit, setUnit] = useState<"kg" | "g">("kg");
   const [paid, setPaid] = useState("");
-  useEffect(() => setDate(todayISO().startsWith(month) ? todayISO() : `${month}-01`), [month]);
+  useEffect(() => setDate(defaultDateIn(month)), [month]);
 
   const t = meat.totals;
   const cutsById = useMemo(() => new Map(meat.cuts.map((c) => [c.id, c])), [meat.cuts]);
@@ -1201,7 +1215,7 @@ function MeatPanel({ month, meat, act }: {
       {adding && (
         <div className="border-border bg-surface-1/40 flex flex-col gap-2 border-t px-4 py-3">
           <div className="flex flex-wrap items-center gap-2">
-            <input type="date" aria-label="data da compra" value={date} min={`${month}-01`} onChange={(e) => setDate(e.target.value)} className={INPUT} />
+            <input type="date" aria-label="data da compra" value={date} min={cycleStart(month)} max={cycleEnd(month)} onChange={(e) => setDate(e.target.value)} className={INPUT} />
             <select aria-label="corte" value={cutId} onChange={(e) => setCutId(e.target.value)} className={`${INPUT} min-w-40 flex-1`}>
               <option value="">corte…</option>
               {byCategory.map(([cat, cs]) => (
@@ -1492,7 +1506,7 @@ function DailyPanel({ month, spends, anomalies, act, summary, pool, notify, card
   summary: Summary; pool: CardPool | null; notify: (msg: string, tone?: "info" | "error") => void;
   cards: ApiCard[]; cardsById: Map<number, ApiCard>;
 }) {
-  const inMonth = todayISO().startsWith(month) ? todayISO() : `${month}-01`;
+  const inMonth = defaultDateIn(month);
   const [date, setDate] = useState(inMonth);
   const [amount, setAmount] = useState("");
   const [cat, setCat] = useState("");
@@ -1511,7 +1525,7 @@ function DailyPanel({ month, spends, anomalies, act, summary, pool, notify, card
     setCardId(v);
     try { localStorage.setItem(LAST_CARD, v); } catch { /* same */ }
   };
-  useEffect(() => setDate(todayISO().startsWith(month) ? todayISO() : `${month}-01`), [month]);
+  useEffect(() => setDate(defaultDateIn(month)), [month]);
 
   const flagged = useMemo(() => new Map(anomalies.map((a) => [a.id, a])), [anomalies]);
   const card = cardId ? cardsById.get(Number(cardId)) : undefined;
@@ -1529,7 +1543,7 @@ function DailyPanel({ month, spends, anomalies, act, summary, pool, notify, card
     // purchase that lands on the pool's invoice. One that lands on this month's
     // invoice comes out of the month's sobra instead, so there is nothing to show.
     const d = summary.days_remaining - 1;
-    if (d >= 1 && date.startsWith(month) && (!pool || lands === pool.month)) {
+    if (d >= 1 && cycleMonthOf(date) === month && (!pool || lands === pool.month)) {
       const before = Math.floor(summary.remaining_cents / d);
       const after = Math.floor((summary.remaining_cents - cents) / d);
       notify(`${pool ? "Cabe no cartão amanhã" : "Mesada de amanhã"}: ${centsToBRL(before)} → ${centsToBRL(after)}`, "info");
@@ -1548,7 +1562,7 @@ function DailyPanel({ month, spends, anomalies, act, summary, pool, notify, card
       </div>
       <div className="flex flex-col gap-2 px-4 py-3">
         <div className="flex gap-2">
-          <input type="date" value={date} min={`${month}-01`} onChange={(e) => setDate(e.target.value)} className={`${INPUT} flex-1`} />
+          <input type="date" value={date} min={cycleStart(month)} max={cycleEnd(month)} onChange={(e) => setDate(e.target.value)} className={`${INPUT} flex-1`} />
           <input placeholder="R$ 0,00" value={amount} inputMode="decimal" onChange={(e) => setAmount(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && submit()} className={`${INPUT} tnum w-28 text-right`} />
         </div>

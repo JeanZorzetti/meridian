@@ -1,6 +1,6 @@
 // Self-check for the analysis. Run: node --experimental-strip-types src/lib/insights.test.ts
 import assert from "node:assert";
-import { summarize } from "./budget.ts";
+import { cycleDate, summarize } from "./budget.ts";
 import {
   anomalies, forecast, goalProgress, insights, pace, project,
   type ForecastBill, type Goal, type HistorySpend, type IdSpend, type MonthForecast,
@@ -15,9 +15,9 @@ const sum = (spends: IdSpend[], today: Date) =>
 
 // --- project ---
 {
-  // day 10, spent 400.00 -> burn 40.00/day, projected 1240.00 over 31 days
+  // day 10 (14/07), spent 400.00 -> burn 40.00/day, projected 1240.00 over 31 days
   const spends: IdSpend[] = [{ id: 1, spent_on: "2026-07-05", amount_cents: 40000, category: "Pessoal" }];
-  const today = new Date(2026, 6, 10);
+  const today = new Date(2026, 6, 14);
   const p = project(sum(spends, today), "2026-07", today)!;
   assert.equal(p.days_elapsed, 10);
   assert.equal(p.daily_burn_cents, 4000); // floor(40000 / 10)
@@ -28,7 +28,7 @@ const sum = (spends: IdSpend[], today: Date) =>
 {
   // pace that lands in the black: spent 100.00 by day 10 -> projected 310.00 of 1171.82
   const spends: IdSpend[] = [{ id: 1, spent_on: "2026-07-05", amount_cents: 10000, category: "Pessoal" }];
-  const today = new Date(2026, 6, 10);
+  const today = new Date(2026, 6, 14);
   const p = project(sum(spends, today), "2026-07", today)!;
   assert.equal(p.projected_end_cents, 117182 - 31000);
   assert.ok(p.projected_end_cents > 0);
@@ -36,32 +36,32 @@ const sum = (spends: IdSpend[], today: Date) =>
 // no pace to extrapolate: future month, past month, or too few days elapsed
 assert.equal(project(sum([], new Date(2026, 5, 16)), "2026-07", new Date(2026, 5, 16)), null, "future month");
 assert.equal(project(sum([], new Date(2026, 7, 16)), "2026-07", new Date(2026, 7, 16)), null, "past month");
-assert.equal(project(sum([], new Date(2026, 6, 2)), "2026-07", new Date(2026, 6, 2)), null, "day 2 is noise");
-assert.ok(project(sum([], new Date(2026, 6, 3)), "2026-07", new Date(2026, 6, 3)) !== null, "day 3 projects");
+assert.equal(project(sum([], new Date(2026, 6, 6)), "2026-07", new Date(2026, 6, 6)), null, "day 2 is noise");
+assert.ok(project(sum([], new Date(2026, 6, 7)), "2026-07", new Date(2026, 6, 7)) !== null, "day 3 projects");
 
 // --- pace ---
 {
   // The identity that keeps the formula honest: baseline is 37.80/day, and by
   // day 10 with nothing spent you are exactly 10 days ahead. If the ideal line
   // or the divisor ever drifts, this assert is the one that falls.
-  const today = new Date(2026, 6, 10);
+  const today = new Date(2026, 6, 14);
   const p = pace(sum([], today), "2026-07", today)!;
   assert.equal(p.days, 10);
   assert.equal(p.delta_cents, 117182 - Math.round((117182 * 21) / 31));
 }
 {
   // Spending exactly the baseline every day tracks the ideal line: pace ≈ 0.
-  const today = new Date(2026, 6, 10);
+  const today = new Date(2026, 6, 14);
   const spends: IdSpend[] = Array.from({ length: 10 }, (_, i) => ({
-    id: i + 1, spent_on: `2026-07-${String(i + 1).padStart(2, "0")}`,
+    id: i + 1, spent_on: cycleDate("2026-07", i + 1),
     amount_cents: 3780, category: "Pessoal",
   }));
   assert.equal(pace(sum(spends, today), "2026-07", today)!.days, 0);
 }
 {
   // Behind the pace reads negative — a direction, not an error.
-  const today = new Date(2026, 6, 10);
-  const spends: IdSpend[] = [{ id: 1, spent_on: "2026-07-02", amount_cents: 80000, category: "Pessoal" }];
+  const today = new Date(2026, 6, 14);
+  const spends: IdSpend[] = [{ id: 1, spent_on: "2026-07-06", amount_cents: 80000, category: "Pessoal" }];
   const p = pace(sum(spends, today), "2026-07", today)!;
   assert.ok(p.days < 0 && p.delta_cents < 0);
 }
@@ -70,7 +70,7 @@ assert.ok(project(sum([], new Date(2026, 6, 3)), "2026-07", new Date(2026, 6, 3)
 assert.equal(pace(sum([], new Date(2026, 7, 16)), "2026-07", new Date(2026, 7, 16)), null, "past month");
 assert.equal(pace(sum([], new Date(2026, 5, 16)), "2026-07", new Date(2026, 5, 16)), null, "future month");
 {
-  const today = new Date(2026, 6, 10);
+  const today = new Date(2026, 6, 14);
   const broke = summarize([{ amount_cents: 100000 }], [{ planned_cents: 200000, actual_cents: null, paid: false }],
     [], "2026-07", today);
   assert.equal(pace(broke, "2026-07", today), null, "no baseline, no pace");
@@ -109,7 +109,7 @@ const spend = (id: number, category: string, amount_cents: number): IdSpend =>
 
 // --- insights ---
 {
-  const today = new Date(2026, 6, 10);
+  const today = new Date(2026, 6, 14);
   const spends: IdSpend[] = [{ id: 1, spent_on: "2026-07-05", amount_cents: 40000, category: "Mercado & Casa" }];
   const s = sum(spends, today);
   const p = project(s, "2026-07", today);
@@ -120,7 +120,7 @@ const spend = (id: number, category: string, amount_cents: number): IdSpend =>
 }
 {
   // with the card pool, the lines talk about the invoice month, not the viewed month
-  const today = new Date(2026, 6, 10);
+  const today = new Date(2026, 6, 14);
   const spends: IdSpend[] = [{ id: 1, spent_on: "2026-07-05", amount_cents: 40000, category: "Mercado & Casa" }];
   const s = sum(spends, today);
   const p = project(s, "2026-07", today);
@@ -197,8 +197,8 @@ assert.equal(forecast([fb(50000, false)], 750000, [], [], "2026-07", 1)[0].commi
   assert.equal(f.spend_samples, 0);
   assert.equal(f.spend_mid_cents, 0);
   assert.equal(f.end_mid_cents, 250000);
-  const lines = insights(sum([], new Date(2026, 6, 10)), bills, null, [],
-    [f], "2026-07", new Date(2026, 6, 10));
+  const lines = insights(sum([], new Date(2026, 6, 14)), bills, null, [],
+    [f], "2026-07", new Date(2026, 6, 14));
   assert.ok(lines.some((l) => l.includes("sem histórico de gastos")), "must admit it has no basis");
 }
 {
@@ -228,7 +228,7 @@ assert.equal(forecast([fb(50000, false)], 750000, [], [], "2026-07", 1)[0].commi
 }
 {
   // The forecast lines the UI shows.
-  const today = new Date(2026, 6, 10);
+  const today = new Date(2026, 6, 14);
   const fcs = forecast([fb(500000), fb(72906, true, 2, 2)], 750000, [100000, 200000, 300000], [], "2026-07", 3);
   const lines = insights(sum([], today), bills, null, [], fcs, "2026-07", today);
   const aug = lines.find((l) => l.startsWith("Agosto"))!;
@@ -305,7 +305,7 @@ assert.equal(categorize("qualquer coisa"), "Pessoal");
 
 {
   // the forecast line for the pool's own month gives way to the pool line
-  const today = new Date(2026, 6, 10);
+  const today = new Date(2026, 6, 14);
   const s = sum([], today);
   const fcs = forecast([fb(500000)], 750000, [100000, 200000, 300000], [], "2026-07", 2);
   const withFc = insights(s, bills, null, [], fcs, "2026-07", today, { pool_month: "2026-08" });

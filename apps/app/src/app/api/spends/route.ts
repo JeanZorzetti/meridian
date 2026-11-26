@@ -2,6 +2,7 @@ import { getCategoryModel, sql } from "@meridian/db";
 import { apiUser } from "@/lib/auth";
 import { classifyWithLLM } from "@/lib/classify-llm";
 import { json, isDate } from "@/lib/api";
+import { cycleMonthOf } from "@meridian/core/budget";
 
 export async function POST(request: Request) {
   const user = await apiUser();
@@ -31,7 +32,7 @@ export async function POST(request: Request) {
 
   const [row] = await sql`insert into daily_spends ${sql({
     user_id: user.id,
-    month: b.spent_on.slice(0, 7),
+    month: cycleMonthOf(b.spent_on), // mês financeiro (vira no dia 5), não o do calendário
     spent_on: b.spent_on,
     amount_cents: amount,
     category,

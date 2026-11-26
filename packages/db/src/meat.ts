@@ -1,6 +1,7 @@
 // Escritas de Carnes e da Lista de prioridades. Fica aqui, e não nas rotas, porque
 // as duas apps (Astro e Next) expõem a mesma API e a regra tem de ser uma só.
 // Cada função devolve { status, body } — as rotas só repassam.
+import { cycleMonthOf } from "@meridian/core/budget";
 import { sql } from "./db.ts";
 
 export interface Reply { status: number; body: unknown }
@@ -62,7 +63,7 @@ export async function createPurchase(userId: number, b: Body): Promise<Reply> {
   const [cut] = await sql`select id from meat_cuts where id = ${b.cut_id} and user_id = ${userId}`;
   if (!cut) return bad("corte não encontrado", 404);
   const [row] = await sql`insert into meat_purchases ${sql({
-    user_id: userId, month: b.spent_on.slice(0, 7), spent_on: b.spent_on,
+    user_id: userId, month: cycleMonthOf(b.spent_on), spent_on: b.spent_on,
     cut_id: b.cut_id, grams, paid_cents: paid,
   })} returning id`;
   return ok({ id: row.id }, 201);
@@ -74,7 +75,7 @@ export async function updatePurchase(userId: number, id: number, b: Body): Promi
   if ("spent_on" in b) {
     if (!isDate(b.spent_on)) return bad("spent_on inválido");
     patch.spent_on = b.spent_on;
-    patch.month = b.spent_on.slice(0, 7);
+    patch.month = cycleMonthOf(b.spent_on);
   }
   if ("cut_id" in b) {
     if (!isInt(b.cut_id)) return bad("cut_id inválido");

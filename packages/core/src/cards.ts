@@ -17,7 +17,7 @@
 // Cada compra é contada uma vez só, no mês da fatura. Sem cartão nenhum, as
 // duas funções devolvem exatamente o que summarize() devolvia.
 
-import { daysInMonth, daysRemaining, summarize, type Bill, type Income, type Spend, type Summary } from "./budget.ts";
+import { cycleEnd, cycleStart, dayOfCycle, daysInMonth, daysRemaining, summarize, type Bill, type Income, type Spend, type Summary } from "./budget.ts";
 
 export interface Card {
   id: number;
@@ -183,8 +183,8 @@ export function summarizeWithCards(
 export interface CardPool {
   month: string; // 'YYYY-MM' — the invoice month this pool belongs to (the month after the one viewed)
   projected: boolean; // true while that month has no rows yet: built from this month's recurring bills
-  start_cents: number; // what that month has free for card purchases, before any made from the 1st of the viewed month on
-  used_cents: number; // card purchases already landing there, made from the 1st of the viewed month on
+  start_cents: number; // what that month has free for card purchases, before any made from the first day of the viewed month on
+  used_cents: number; // card purchases already landing there, made from the first day of the viewed month on
   hole_cents: number; // the viewed month's own shortfall (≥ 0), already taken out of start_cents
   remaining_cents: number; // start − used
   per_day_cents: number; // remaining ÷ days left in the viewed month — "cabe no cartão hoje"
@@ -214,7 +214,8 @@ export function cardPool(a: {
   next_due_cents: number;
   landing: { amount_cents: number; spent_on: string }[];
 }): CardPool {
-  const first = `${a.month}-01`;
+  const first = cycleStart(a.month);
+  const last = cycleEnd(a.month);
   const n = daysInMonth(a.month);
   const hole_cents = Math.max(0, -a.month_remaining_cents);
   const inWindow = a.landing.filter((s) => s.spent_on >= first);
@@ -227,8 +228,8 @@ export function cardPool(a: {
 
   const byDay = new Array(n + 1).fill(0);
   for (const s of inWindow) {
-    if (s.spent_on.slice(0, 7) !== a.month) continue; // made after the viewed month: counted, not drawn
-    const d = parseInt(s.spent_on.slice(8, 10), 10);
+    if (s.spent_on > last) continue; // made after the viewed month: counted, not drawn
+    const d = dayOfCycle(a.month, s.spent_on);
     if (d >= 1 && d <= n) byDay[d] += s.amount_cents;
   }
   const burndown: CardPool["burndown"] = [];

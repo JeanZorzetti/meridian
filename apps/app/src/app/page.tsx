@@ -1,4 +1,5 @@
 import { getMonthView } from "@meridian/db";
+import { cycleMonthOf } from "@meridian/core/budget";
 import { requireUser } from "@/lib/auth";
 import BudgetApp from "@/components/BudgetApp";
 
@@ -7,7 +8,7 @@ import BudgetApp from "@/components/BudgetApp";
 export default async function Page() {
   const user = await requireUser();
   const now = new Date();
-  const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const month = cycleMonthOf(now); // o mês financeiro vira no dia 5
   const initial = await getMonthView(user.id, month, now);
 
   return (

@@ -103,13 +103,13 @@ const open = summarizeWithCards(incomes, septBills, [], [septInvoice], "2026-09"
 assert.equal(open.unpaid_cents, 632818 + 27000 + 42000);
 
 // --- cardPool: o que cabe no cartão é o que o mês seguinte tem livre ---
-// Setembro, dia 11 (20 dias restantes de 30). Outubro tem R$ 3.000 livres antes das
+// Setembro (05/09 a 04/10), dia 11 (20 dias restantes de 30). Outubro tem R$ 3.000 livres antes das
 // faturas; a fatura de outubro já carrega R$ 600: R$ 500 de compras de setembro e
 // R$ 100 de reserva.
-const sept11 = new Date(2026, 8, 11);
+const sept11 = new Date(2026, 8, 15); // dia 11 do mês de 05/09
 const landing = [
-  { amount_cents: 20000, spent_on: "2026-09-02" },
-  { amount_cents: 30000, spent_on: "2026-09-10" },
+  { amount_cents: 20000, spent_on: "2026-09-06" },
+  { amount_cents: 30000, spent_on: "2026-09-14" },
 ];
 const pool = cardPool({
   month: "2026-09", today: sept11, month_remaining_cents: 40000,
@@ -138,15 +138,25 @@ assert.equal(holed.hole_cents, 40000);
 assert.equal(holed.start_cents, 250000);
 assert.equal(holed.remaining_cents, 200000);
 
-// compra de outubro (antes do fechamento) que já está na fatura: conta, mas não entra no gráfico de setembro
+// compra de outubro (antes do fechamento) que já está na fatura: conta, mas não entra no gráfico de setembro (depois de 04/10)
 const withNext = cardPool({
   month: "2026-09", today: sept11, month_remaining_cents: 0,
   next_month: "2026-10", projected: false,
   next_before_cents: 300000, next_due_cents: 57000,
-  landing: [...landing, { amount_cents: 7000, spent_on: "2026-10-02" }],
+  landing: [...landing, { amount_cents: 7000, spent_on: "2026-10-06" }],
 });
 assert.equal(withNext.used_cents, 57000);
 assert.equal(withNext.remaining_cents, 243000);
 assert.equal(withNext.burndown[29].remaining_cents, 250000);
 
 console.log("cards.test.ts ✓");
+
+// o gráfico e a janela seguem o mês financeiro: compra de 02/09 (antes do dia 5) é do mês anterior
+const early = cardPool({
+  month: "2026-09", today: sept11, month_remaining_cents: 0,
+  next_month: "2026-10", projected: false,
+  next_before_cents: 300000, next_due_cents: 60000,
+  landing: [{ amount_cents: 5000, spent_on: "2026-09-02" }, { amount_cents: 7000, spent_on: "2026-10-03" }],
+});
+assert.equal(early.used_cents, 7000, "02/09 fica fora da janela; 03/10 é o dia 29, dentro");
+assert.equal(early.burndown[28].spent_cents, 7000, "03/10 é o dia 29 do mês de 05/09");

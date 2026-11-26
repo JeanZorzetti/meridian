@@ -96,6 +96,14 @@ tem livre depois das contas dele e do que já está na fatura, ÷ dias restantes
 no payload; `summary` continua sendo o caixa do mês). Tendência, metas, sequência e
 previsão seguem por competência (cada compra no mês em que foi feita).
 
+**Mês financeiro vira no dia 5 (2026-11-26)** — o mês da casa não é o do calendário:
+`2026-11` vai de 05/11 a 04/12 (`CYCLE_START_DAY` em `packages/core/src/budget.ts`).
+Tudo que pergunta «que dia do mês é hoje», «quantos dias faltam» ou «a que mês esta
+compra pertence» passa por `cycleMonthOf()`, `dayOfCycle()`, `cycleStart/End()`,
+`cycleDate()` e `dueDateIn()` — nunca por `slice(0, 7)` nem `getDate()`. `daily_spends.month`
+e `meat_purchases.month` guardam o mês financeiro (rotas gravam com `cycleMonthOf(spent_on)`;
+migração `0003` reclassificou o histórico). `invoiceMonth()` segue o calendário do banco.
+
 **Telas Carnes e Lista de prioridades (2026-11-15)** — vivem no `BudgetApp.tsx`
 das duas apps (seções «Carnes», dentro do mês, ligada à conta «Carnes», e «Lista de
 prioridades», fora do mês como as Metas). As contas são de `packages/core/src/meat.ts`

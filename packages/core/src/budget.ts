@@ -66,22 +66,90 @@ export function centsToBRL(cents: number): string {
   return `${neg ? "-" : ""}R$ ${groupThousands(reais)},${dec}`;
 }
 
-/** Days in 'YYYY-MM'. */
+// ---- o mês financeiro ------------------------------------------------------
+// A casa não vive do dia 1 ao 30: o mês vira no dia CYCLE_START_DAY, junto com
+// a entrada e a virada dos cartões. O mês '2026-11' vai de 05/11 a 04/12, e
+// 05/12 já é '2026-12'. Todo lugar que pergunta "que dia do mês é hoje", "quantos
+// dias faltam" ou "a que mês esta compra pertence" passa pelas funções abaixo.
+// (As faturas não: invoiceMonth() em cards.ts segue o calendário do banco.)
+export const CYCLE_START_DAY = 5;
+
+const DAY_MS = 86400000;
+type DateLike = string | Date; // 'YYYY-MM-DD' ou um Date lido no fuso local
+
+function parts(d: DateLike): [number, number, number] {
+  if (typeof d === "string") {
+    const [y, m, dd] = d.slice(0, 10).split("-").map(Number);
+    return [y, m, dd];
+  }
+  return [d.getFullYear(), d.getMonth() + 1, d.getDate()];
+}
+/** Dias desde a época, sem fuso nem horário de verão no caminho. */
+function dayNumber(d: DateLike): number {
+  const [y, m, dd] = parts(d);
+  return Math.round(Date.UTC(y, m - 1, dd) / DAY_MS);
+}
+function fromDayNumber(n: number): string {
+  const d = new Date(n * DAY_MS);
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+}
+
+/** O mês financeiro ('YYYY-MM') a que um dia pertence: antes do dia da virada,
+ *  ainda é o mês anterior. */
+export function cycleMonthOf(d: DateLike): string {
+  let [y, m, dd] = parts(d);
+  if (dd < CYCLE_START_DAY) {
+    m -= 1;
+    if (m === 0) { m = 12; y -= 1; }
+  }
+  return `${y}-${String(m).padStart(2, "0")}`;
+}
+
+/** Primeiro dia do mês financeiro: '2026-11' → '2026-11-05'. */
+export function cycleStart(month: string): string {
+  return `${month}-${String(CYCLE_START_DAY).padStart(2, "0")}`;
+}
+
+/** Último dia do mês financeiro: '2026-11' → '2026-12-04'. */
+export function cycleEnd(month: string): string {
+  return fromDayNumber(dayNumber(cycleStart(month)) + daysInMonth(month) - 1);
+}
+
+/** A posição de um dia dentro do mês financeiro, 1-based: '2026-11-05' é o dia
+ *  1 de '2026-11', '2026-12-04' é o 30. Fora do mês dá < 1 ou > daysInMonth(). */
+export function dayOfCycle(month: string, d: DateLike): number {
+  return dayNumber(d) - dayNumber(cycleStart(month)) + 1;
+}
+
+/** O dia `day` (1-based) do mês financeiro, como 'YYYY-MM-DD'. */
+export function cycleDate(month: string, day: number): string {
+  return fromDayNumber(dayNumber(cycleStart(month)) + day - 1);
+}
+
+/** Quando cai, dentro do mês financeiro, uma conta que vence no dia `dueDay`:
+ *  dia 10 de '2026-11' é 10/11; dia 3 é 03/12 (depois da virada do dia 5). */
+export function dueDateIn(month: string, dueDay: number): string {
+  const [y, m] = month.split("-").map(Number);
+  const inNext = dueDay < CYCLE_START_DAY;
+  const d = new Date(Date.UTC(y, m - 1 + (inNext ? 1 : 0), 1));
+  const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(Math.min(dueDay, last)).padStart(2, "0")}`;
+}
+
+/** Dias do mês financeiro 'YYYY-MM'. Do dia 5 ao dia 5 seguinte cabem
+ *  exatamente os dias do mês do calendário de mesmo nome (05/11–04/12 = 30). */
 export function daysInMonth(month: string): number {
   const [y, m] = month.split("-").map(Number);
   return new Date(y, m, 0).getDate(); // day 0 of next month = last day of this
 }
 
-/** Days from `today` to the end of `month`, inclusive. Clamped to ≥1. */
+/** Dias de `today` até o fim do mês financeiro, contando hoje. Clamped to ≥1. */
 export function daysRemaining(month: string, today: Date): number {
-  const [y, m] = month.split("-").map(Number);
   const total = daysInMonth(month);
-  const ty = today.getFullYear();
-  const tm = today.getMonth() + 1;
-  const td = today.getDate();
-  if (ty < y || (ty === y && tm < m)) return total; // month still ahead → whole month
-  if (ty > y || (ty === y && tm > m)) return 1; // month already past → clamp
-  return Math.max(1, total - td + 1); // current month
+  const current = cycleMonthOf(today);
+  if (current < month) return total; // month still ahead → whole month
+  if (current > month) return 1; // month already past → clamp
+  return Math.max(1, total - dayOfCycle(month, today) + 1); // current month
 }
 
 export interface MonthLedger {
@@ -122,12 +190,12 @@ export function streak(ledgers: MonthLedger[], today: Date): Streak {
     const n = daysInMonth(l.month);
     const byDay = new Array(n + 1).fill(0);
     for (const s of l.spends) {
-      const d = parseInt(s.spent_on.slice(8, 10), 10);
+      const d = dayOfCycle(l.month, s.spent_on);
       if (d >= 1 && d <= n) byDay[d] += s.amount_cents;
     }
     let remaining = l.sobra_cents;
     for (let d = 1; d <= n; d++) {
-      days.set(`${l.month}-${String(d).padStart(2, "0")}`, {
+      days.set(cycleDate(l.month, d), {
         spent: byDay[d],
         allowance: Math.floor(remaining / (n - d + 1)),
       });
@@ -178,7 +246,7 @@ export function summarize(
 
   const byDay = new Array(days_in_month + 1).fill(0);
   for (const s of spends) {
-    const d = parseInt(s.spent_on.slice(8, 10), 10);
+    const d = dayOfCycle(month, s.spent_on);
     if (d >= 1 && d <= days_in_month) byDay[d] += s.amount_cents;
   }
   const burndown: Summary["burndown"] = [];
