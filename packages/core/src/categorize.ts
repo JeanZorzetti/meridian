@@ -9,6 +9,7 @@ export const CATEGORIES = [
   "Contas fixas",
   "Mercado & Casa",
   "Saúde",
+  "Profissional",
   "Pessoal",
   "Outros",
 ] as const;
@@ -144,6 +145,7 @@ export function categorize(name: string): string {
   if (/spot|disney|hbo|crunch|chrun|cloud|google one|claude|anime|netflix/.test(s)) return "Assinaturas";
   if (/nubank|\bbb\b|banco|cart[aã]o/.test(s)) return "Cartões";
   if (/emprest|mercado pago|\bm[aã]e\b|cheque/.test(s)) return "Empréstimos";
+  if (/contador|cont[aá]bil|\bcnpj\b|\bdas\b|coworking|dom[ií]nio|hospedagem|escrit[oó]rio|\boab\b|\bcrea\b|sindicato/.test(s)) return "Profissional";
   if (/energia|claro|\bmei\b|internet|\bluz\b|[aá]gua|aluguel|faculdade|metro|passe/.test(s)) return "Contas fixas";
   if (/compra|carne|mercado|supermerc|geladeira|micro/.test(s)) return "Mercado & Casa";
   if (/remedio|remédio|consulta|psico|farm|sa[uú]de|barbeiro/.test(s)) return "Saúde";

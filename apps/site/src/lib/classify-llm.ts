@@ -17,6 +17,8 @@ const client = key ? new Anthropic({ apiKey: key }) : null;
 const SYSTEM =
   "Você classifica descrições de despesas pessoais de um brasileiro. " +
   "Responda com a categoria que melhor descreve a despesa. " +
+  '"Profissional" é gasto do trabalho ou da atividade profissional (contador, CNPJ/DAS, ' +
+  'coworking, domínio, ferramenta de trabalho); "Pessoal" é o resto da vida pessoal. ' +
   'Use "Outros" quando a descrição não for suficiente para decidir.';
 
 /** Best-effort: null when there's no key, the call fails, or the answer is

@@ -14,6 +14,9 @@ assert.equal(normalize(""), "");
 assert.equal(classify("farmacia sao joao")?.category, "Saúde");
 assert.equal(classify("farmacia sao joao")?.source, "auto");
 assert.equal(buildModel([]).size, 0);
+assert.equal(classify("Contador")?.category, "Profissional");
+assert.equal(classify("Coworking")?.category, "Profissional");
+assert.equal(classify("DAS MEI")?.category, "Profissional");
 // Nothing matched -> "don't know", not a "Pessoal" guess dressed as an answer.
 // This null is what lets the caller decide to ask Claude (classify-llm.ts).
 assert.equal(classify("qualquer coisa", EMPTY_MODEL), null);
