@@ -495,7 +495,7 @@ function BillsPanel({ month, groups, incomes, cards, invoices, act }: {
   const [adding, setAdding] = useState(false);
   // The invoices due this month are Contas too. due_cents leaves out the bills
   // already listed below with that card, so nothing shows up twice.
-  const due = invoices.filter((i) => i.due_cents !== 0);
+  const due = invoices.filter((i) => i.due_cents !== 0 || i.total_cents != null);
   // Reconciling a bill (filling its real amount) turns closing the month into a
   // bar with an end. `actual_cents != null` is the whole definition.
   const total = groups.reduce((a, [, bs]) => a + bs.length, 0);
@@ -568,9 +568,15 @@ function BillsPanel({ month, groups, incomes, cards, invoices, act }: {
                       badge.rose ? "border-destructive/40 text-destructive" : "border-border text-muted-foreground"
                     }`}>{badge.text}</span>
                   )}
-                  <span className="text-muted-foreground shrink-0 text-[10px]">{inv.total_cents != null ? "extrato" : "pelos gastos lançados"}</span>
+                  <span className="text-muted-foreground shrink-0 text-[10px]">{inv.total_cents != null ? "manual" : "pelos gastos lançados"}</span>
                 </div>
-                <span className="tnum shrink-0 pr-[3.25rem] text-sm">{centsToBRL(inv.due_cents)}</span>
+                <div className="shrink-0 pr-[2.25rem]">
+                  {/* Editável: o valor digitado é o que a fatura soma em Contas. Guarda como extrato
+                      (total = digitado + parcelas do cartão já listadas abaixo, que due_cents não conta). */}
+                  <MoneyInput cents={inv.due_cents} className="w-28"
+                    onCommit={(c) => act(() => api("/api/invoices", "POST",
+                      { card_id: inv.card_id, month, total_cents: c + inv.installments_cents, paid: inv.paid }))} />
+                </div>
               </div>
             );
           })}
