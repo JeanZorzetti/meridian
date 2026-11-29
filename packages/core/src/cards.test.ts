@@ -1,6 +1,6 @@
 // Self-check for the credit layer. Run: node --experimental-strip-types src/lib/cards.test.ts
 import assert from "node:assert";
-import { cardPool, deriveInvoice, interestOf, invoiceMonth, summarizeWithCards, type Card } from "./cards.ts";
+import { aporteApplied, cardPool, deriveInvoice, interestOf, invoiceMonth, summarizeWithCards, type Card } from "./cards.ts";
 import { summarize } from "./budget.ts";
 
 // --- invoiceMonth ---
@@ -163,3 +163,16 @@ const early = cardPool({
 });
 assert.equal(early.used_cents, 7000, "02/09 fica fora da janela; 03/10 é o dia 29, dentro");
 assert.equal(early.burndown[28].spent_cents, 7000, "03/10 é o dia 29 do mês de 05/09");
+
+// --- aporte: abate as faturas no Comprometido, nunca abaixo de zero ---
+{
+  const inv = [{ ...septWithExtrato }];
+  const due = inv.reduce((a, i) => a + i.due_cents, 0);
+  const base = summarizeWithCards(incomes, septBills, septSpends, inv, "2026-09", sept1);
+  const com = summarizeWithCards(incomes, septBills, septSpends, inv, "2026-09", sept1, 10000);
+  assert.equal(com.committed_cents, base.committed_cents - 10000);
+  assert.equal(com.sobra_cents, base.sobra_cents + 10000);
+  const big = summarizeWithCards(incomes, septBills, septSpends, inv, "2026-09", sept1, due + 999999);
+  assert.equal(big.committed_cents, base.committed_cents - due);
+  assert.equal(aporteApplied(inv, -5), 0);
+}

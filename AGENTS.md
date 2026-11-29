@@ -96,6 +96,16 @@ tem livre depois das contas dele e do que já está na fatura, ÷ dias restantes
 no payload; `summary` continua sendo o caixa do mês). Tendência, metas, sequência e
 previsão seguem por competência (cada compra no mês em que foi feita).
 
+**Contas no cartão (2026-11-29)** — uma conta do mês com `card_id` não pesa no mês dela:
+cai na fatura que vence no mês seguinte (`deriveInvoice()` lê as contas do mês ANTERIOR;
+`due_cents` = a fatura inteira). O «Comprometido» de um mês = faturas que vencem nele +
+contas sem cartão. A fatura pode ser digitada à mão direto em Contas (grava `total_cents`).
+
+**Aporte (2026-11-29)** — tabela `aportes` (migração `0004`, um valor por mês). É o que o caixa
+das empresas devolve por gastos profissionais pagos no cartão pessoal: linha «Aporte» em Contas, logo
+abaixo de «Faturas dos cartões». Abate as faturas do mês no «Comprometido» (`aporteApplied()` em
+`cards.ts`, limitado ao total das faturas) e também as do mês seguinte no `cardPool()`. Rota `/api/aporte`.
+
 **Mês financeiro vira no dia 5 (2026-11-26)** — o mês da casa não é o do calendário:
 `2026-11` vai de 05/11 a 04/12 (`CYCLE_START_DAY` em `packages/core/src/budget.ts`).
 Tudo que pergunta «que dia do mês é hoje», «quantos dias faltam» ou «a que mês esta

@@ -50,6 +50,7 @@ interface MonthData {
   month: string; incomes: ApiIncome[]; bills: ApiBill[]; spends: ApiSpend[];
   summary: Summary; streak: Streak; goals: GoalView[]; insights: ApiInsights;
   cards: ApiCard[]; invoices: ApiInvoice[]; meat: ApiMeat; wishlist: ApiWish[];
+  aporte_cents: number; aporte_applied_cents: number;
   // Regime de fatura (packages/core/src/cards.ts). `hero` is what the big number
   // and the burndown read: the card pool when there are cards, `summary` otherwise.
   hero: Summary; pool: CardPool | null;
@@ -417,7 +418,8 @@ export default function BudgetApp({ initial, username }: { initial: MonthData; u
           </section>
 
           <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-            <BillsPanel month={month} groups={groups} incomes={data.incomes} cards={data.cards} invoices={data.invoices} act={act} />
+            <BillsPanel month={month} groups={groups} incomes={data.incomes} cards={data.cards} invoices={data.invoices}
+              aporte={data.aporte_cents} aporteApplied={data.aporte_applied_cents} act={act} />
             <div className="flex flex-col gap-6">
               <DailyPanel month={month} spends={data.spends} anomalies={ins.anomalies} act={act} summary={h}
                 pool={pool} notify={notify} cards={data.cards} cardsById={cardsById} />
@@ -475,8 +477,9 @@ function EmptyMonth({ month, onRollover, onSeedIncome, busy }: {
 }
 
 // ---- bills ----
-function BillsPanel({ month, groups, incomes, cards, invoices, act }: {
+function BillsPanel({ month, groups, incomes, cards, invoices, aporte, aporteApplied, act }: {
   month: string; groups: [string, ApiBill[]][]; incomes: ApiIncome[]; cards: ApiCard[]; invoices: ApiInvoice[];
+  aporte: number; aporteApplied: number;
   act: (fn: () => Promise<unknown>) => Promise<void>;
 }) {
   const [adding, setAdding] = useState(false);
@@ -530,7 +533,7 @@ function BillsPanel({ month, groups, incomes, cards, invoices, act }: {
         <div>
           <div className="bg-surface-1/40 border-border flex items-center justify-between border-b px-4 py-1.5">
             <span className="eyebrow" title="O que foi gasto em cada cartão e vence neste mês. O detalhe e o valor do extrato ficam em Cartões.">Faturas dos cartões</span>
-            <span className="tnum text-muted-foreground text-xs">{centsToBRL(due.reduce((a, i) => a + i.due_cents, 0))}</span>
+            <span className="tnum text-muted-foreground text-xs">{centsToBRL(due.reduce((a, i) => a + i.due_cents, 0) - aporteApplied)}</span>
           </div>
           {due.map((inv) => {
             const dueDay = cards.find((c) => c.id === inv.card_id)?.due_day ?? null;
@@ -566,6 +569,26 @@ function BillsPanel({ month, groups, incomes, cards, invoices, act }: {
               </div>
             );
           })}
+          {/* Aporte: o caixa das empresas devolve o que a casa financiou no cartão pessoal em gasto profissional. Abate as faturas acima. */}
+          <div className="border-border hover:bg-white/[0.02] flex items-center gap-3 border-b px-4 py-2">
+            <div className="flex min-w-0 flex-1 items-center gap-2 pl-9">
+              <span className="truncate text-sm">Aporte</span>
+              <span className="text-muted-foreground shrink-0 text-[10px]"
+                title="Sai do caixa das empresas, cobre gastos profissionais pagos no cartão pessoal e abate o total das faturas no Comprometido.">
+                das empresas · abate as faturas
+              </span>
+              {aporte > aporteApplied && (
+                <span className="border-destructive/40 text-destructive shrink-0 rounded-full border px-1.5 text-[10px]"
+                  title="O aporte é maior que as faturas do mês; só o valor das faturas é abatido.">
+                  abate só {centsToBRL(aporteApplied)}
+                </span>
+              )}
+            </div>
+            <div className="shrink-0 pr-[2.25rem]">
+              <MoneyInput cents={aporte} className="w-28"
+                onCommit={(c) => act(() => api("/api/aporte", "POST", { month, amount_cents: Math.max(0, c) }))} />
+            </div>
+          </div>
         </div>
       )}
 

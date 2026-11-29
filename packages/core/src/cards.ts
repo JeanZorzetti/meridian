@@ -20,6 +20,9 @@
 // pelas contas e compras do mês anterior) mais as contas sem cartão, pagas à vista.
 // Cada compra é contada uma vez só, no mês da fatura. Sem cartão nenhum, as
 // duas funções devolvem exatamente o que summarize() devolvia.
+// APORTE (2026-11-29). O caixa das empresas cobre os gastos profissionais que a
+// casa financiou no cartão pessoal. O aporte do mês abate as faturas que vencem
+// nele (nunca abaixo de zero: aporte maior que as faturas não vira entrada).
 
 import { cycleEnd, cycleStart, dayOfCycle, daysInMonth, daysRemaining, summarize, type Bill, type Income, type Spend, type Summary } from "./budget.ts";
 
@@ -148,6 +151,13 @@ export function deriveInvoice(
   };
 }
 
+/** How much of the month's aporte actually comes off the invoices: never more
+ *  than what they add up to, never negative. */
+export function aporteApplied(invoices: { due_cents: number }[], aporte_cents: number): number {
+  const due = invoices.reduce((a, i) => a + i.due_cents, 0);
+  return Math.max(0, Math.min(aporte_cents, due));
+}
+
 type CreditBill = Bill & { installment_total: number | null; principal_cents: number | null; card_id?: number | null };
 
 /** The month's cash, with the cards in it: what is due in `month` and what is
@@ -168,8 +178,12 @@ export function summarizeWithCards(
   invoices: Invoice[],
   month: string,
   today: Date,
+  aporte_cents = 0,
 ): Summary {
   const lines: Bill[] = invoices.map((i) => ({ planned_cents: i.due_cents, actual_cents: null, paid: i.paid }));
+  const abate = aporteApplied(invoices, aporte_cents);
+  // paid: true — o aporte sai do caixa das empresas, não é um boleto em aberto da casa.
+  if (abate > 0) lines.push({ planned_cents: -abate, actual_cents: null, paid: true });
   const cash = spends.filter((s) => s.card_id == null);
   const cashBills = bills.filter((b) => b.card_id == null);
   const base = summarize(incomes, [...cashBills, ...lines], cash, month, today);

@@ -3,7 +3,7 @@ import { cycleMonthOf, streak, type MonthLedger } from "@meridian/core/budget";
 import { buildModel, type CategoryModel } from "@meridian/core/categorize";
 import { anomalies, forecast, goalProgress, insights, pace, project, type Goal } from "@meridian/core/insights";
 import { cutPanel, meatBudgetCents, meatTotals, type MeatCut, type MeatPurchase, type MeatTarget } from "@meridian/core/meat";
-import { cardPool, deriveInvoice, invoiceMonth, poolAsSummary, summarizeWithCards, type Card, type CardPool, type Invoice } from "@meridian/core/cards";
+import { aporteApplied, cardPool, deriveInvoice, invoiceMonth, poolAsSummary, summarizeWithCards, type Card, type CardPool, type Invoice } from "@meridian/core/cards";
 
 // Server-only. `import.meta.env` is Vite's, populated from .env by Astro in
 // dev/build; it is undefined when this module is imported from a plain node
@@ -170,6 +170,13 @@ export async function getInvoiceRows(userId: number, month: string) {
   return [...rows];
 }
 
+/** O aporte das empresas no mês (0 quando não há linha). */
+export async function getAporte(userId: number, month: string): Promise<number> {
+  const [row] = await sql<{ amount_cents: number }[]>`
+    select amount_cents from aportes where user_id = ${userId} and month = ${month}`;
+  return row?.amount_cents ?? 0;
+}
+
 export interface MonthBaseline {
   month: string;
   income_cents: number;
@@ -223,7 +230,7 @@ export async function getCategoryModel(userId: number): Promise<CategoryModel> {
  *  SSR page (admin.astro) and the client refetch (/api/month/[month]) hand to
  *  BudgetApp — they must not drift apart. */
 export async function getMonthView(userId: number, month: string, today: Date) {
-  const [snap, history, baselines, goals, cards, invoiceRows, wishlist, prevBills] = await Promise.all([
+  const [snap, history, baselines, goals, cards, invoiceRows, wishlist, prevBills, aporte_cents] = await Promise.all([
     getMonthSnapshot(userId, month),
     getSpendHistory(userId),
     getMonthlyBaselines(userId),
@@ -239,6 +246,7 @@ export async function getMonthView(userId: number, month: string, today: Date) {
                          paid, pay_method, installment_current, installment_total,
                          due_day, recurring, sort_order, card_id, principal_cents
                   from bills where user_id = ${userId} and month = ${prevMonth(month)} and card_id is not null`,
+    getAporte(userId, month),
   ]);
   const meat = await getMeat(userId, month, snap.bills);
   const invoices: Invoice[] = cards.map((c: Card) =>
@@ -246,7 +254,7 @@ export async function getMonthView(userId: number, month: string, today: Date) {
   );
   // Regime de fatura (cards.ts): the invoices due this month are in Contas, and a
   // card purchase only weighs in the month its invoice is due.
-  const summary = summarizeWithCards(snap.incomes, snap.bills, snap.spends, invoices, month, today);
+  const summary = summarizeWithCards(snap.incomes, snap.bills, snap.spends, invoices, month, today, aporte_cents);
   const pool = cards.length ? await getCardPool(userId, month, today, cards, history, snap, summary.remaining_cents) : null;
   // What the hero reads: with cards, "how much still fits on the card"; without, the month's mesada.
   const hero = pool ? poolAsSummary(summary, pool) : summary;
@@ -303,6 +311,8 @@ export async function getMonthView(userId: number, month: string, today: Date) {
     goals: goalProgress([...goals], netByMonth, fc, month),
     cards,
     invoices,
+    aporte_cents,
+    aporte_applied_cents: aporteApplied(invoices, aporte_cents),
     hero,
     pool,
     meat,
@@ -342,7 +352,9 @@ async function getCardPool(
   snap: Awaited<ReturnType<typeof getMonthSnapshot>>, month_remaining_cents: number,
 ): Promise<CardPool> {
   const next = nextMonth(month);
-  const [nextSnap, nextRows] = await Promise.all([getMonthSnapshot(userId, next), getInvoiceRows(userId, next)]);
+  const [nextSnap, nextRows, nextAporte] = await Promise.all([
+    getMonthSnapshot(userId, next), getInvoiceRows(userId, next), getAporte(userId, next),
+  ]);
   const projected = nextSnap.bills.length === 0 && nextSnap.incomes.length === 0;
   const cost = (b: { planned_cents: number; actual_cents: number | null }) => b.actual_cents ?? b.planned_cents;
 
@@ -356,9 +368,10 @@ async function getCardPool(
       - nextSnap.bills.filter((b) => b.card_id == null).reduce((a, b) => a + cost(b), 0)
       - nextSnap.spends.filter((s) => s.card_id == null).reduce((a, s) => a + s.amount_cents, 0);
   }
-  const next_due_cents = cards
-    .map((c) => deriveInvoice(c, next, history, snap.bills, nextRows.find((r) => r.card_id === c.id) ?? null))
-    .reduce((a, i) => a + i.due_cents, 0);
+  const nextInvoices = cards
+    .map((c) => deriveInvoice(c, next, history, snap.bills, nextRows.find((r) => r.card_id === c.id) ?? null));
+  // O aporte de `next` abate as faturas de `next` (aporteApplied, cards.ts).
+  const next_due_cents = nextInvoices.reduce((a, i) => a + i.due_cents, 0) - aporteApplied(nextInvoices, nextAporte);
   const byId = new Map(cards.map((c) => [c.id, c]));
   const landing = history.filter((s) => {
     const c = s.card_id == null ? undefined : byId.get(s.card_id);
