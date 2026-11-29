@@ -313,7 +313,8 @@ export default function BudgetApp({ initial, username }: { initial: MonthData; u
   const groups = useMemo(() => {
     const map = new Map<string, ApiBill[]>();
     for (const b of data.bills) (map.get(b.category) ?? map.set(b.category, []).get(b.category)!).push(b);
-    return [...map.entries()];
+    // «Profissional» abre a lista, acima de Contas fixas; as demais seguem a ordem das contas.
+    return [...map.entries()].sort(([a], [b]) => Number(b === "Profissional") - Number(a === "Profissional"));
   }, [data.bills]);
   const empty = data.bills.length === 0 && data.incomes.length === 0;
   const cardsById = useMemo(() => new Map(data.cards.map((c) => [c.id, c])), [data.cards]);
