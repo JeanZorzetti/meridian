@@ -34,11 +34,11 @@ const spends = [
   { card_id: null, amount_cents: 5000, spent_on: "2026-08-05" }, // sem cartão, não deve entrar
 ];
 const bills = [
-  { card_id: card.id, month: "2026-09", planned_cents: 27000, actual_cents: null, installment_total: 4, principal_cents: 100000 },
-  { card_id: otherCard.id, month: "2026-09", planned_cents: 5000, actual_cents: null, installment_total: null, principal_cents: null },
+  { card_id: card.id, month: "2026-08", planned_cents: 27000, actual_cents: null, installment_total: 4, principal_cents: 100000 },
+  { card_id: otherCard.id, month: "2026-08", planned_cents: 5000, actual_cents: null, installment_total: null, principal_cents: null },
 ];
 
-// fatura de setembro: itemizado (42000, a compra de outubro fica de fora) + parcela (27000)
+// fatura de setembro: itemizado (42000, a compra de outubro fica de fora) + a conta de agosto no cartão (27000)
 const septInvoice = deriveInvoice(card, "2026-09", spends, bills, null);
 assert.equal(septInvoice.itemized_cents, 42000);
 assert.equal(septInvoice.installments_cents, 27000);
@@ -63,10 +63,13 @@ const reserveCard: Card = { ...card, reserve_cents: 3000 };
 const withReserve = deriveInvoice(reserveCard, "2026-09", spends, bills, null);
 assert.equal(withReserve.expected_cents, 72000); // 42000 + 27000 + 3000
 
-// due_cents: o que a fatura soma às Contas além das parcelas já listadas
-assert.equal(septInvoice.due_cents, 42000); // 69000 previsto − 27000 de parcela
-assert.equal(septWithExtrato.due_cents, 43000); // 70000 do extrato − 27000 de parcela
-assert.equal(withReserve.due_cents, 45000); // compras + reserva
+// due_cents: a fatura inteira — as contas no cartão estão no mês anterior, nada a descontar
+assert.equal(septInvoice.due_cents, 69000);
+assert.equal(septWithExtrato.due_cents, 70000);
+assert.equal(withReserve.due_cents, 72000);
+// uma conta de setembro no cartão não entra na fatura de setembro, só na de outubro
+assert.equal(deriveInvoice(card, "2026-09", [], [{ ...bills[0], month: "2026-09" }], null).installments_cents, 0);
+assert.equal(deriveInvoice(card, "2026-10", [], [{ ...bills[0], month: "2026-09" }], null).installments_cents, 27000);
 
 // --- summarizeWithCards: sem cartão -> exatamente summarize() ---
 const incomes = [{ amount_cents: 750000 }];
@@ -80,27 +83,27 @@ assert.deepEqual(
 
 // --- summarizeWithCards: a fatura entra em Contas, a compra no cartão não desconta na hora ---
 const septBills = [
-  { planned_cents: 632818, actual_cents: null, paid: false, installment_total: null, principal_cents: null }, // conta comum
-  { planned_cents: 27000, actual_cents: null, paid: false, installment_total: 4, principal_cents: 100000 }, // parcela do cartão
+  { planned_cents: 632818, actual_cents: null, paid: false, installment_total: null, principal_cents: null, card_id: null }, // conta sem cartão
+  { planned_cents: 27000, actual_cents: null, paid: false, installment_total: 4, principal_cents: 100000, card_id: card.id }, // vai na fatura de outubro
 ];
 const septSpends = [
   { amount_cents: 9000, spent_on: "2026-09-05", category: "Lazer", card_id: card.id }, // no cartão: vai para a fatura de outubro
   { amount_cents: 1000, spent_on: "2026-09-06", category: "Mercado", card_id: null }, // à vista: desconta hoje
 ];
 const s = summarizeWithCards(incomes, septBills, septSpends, [septWithExtrato], "2026-09", sept1);
-// 632818 + 27000 (contas) + 43000 (o que a fatura soma além da parcela) = o extrato inteiro, uma vez só
+// 632818 (conta sem cartão) + 70000 (o extrato inteiro); a conta de 27000 no cartão fica para a fatura de outubro
 assert.equal(s.committed_cents, 702818);
 assert.equal(s.cash_out_cents, 702818);
 assert.equal(s.sobra_cents, 750000 - 702818);
 assert.equal(s.spent_cents, 1000); // só o à vista
 assert.equal(s.remaining_cents, 750000 - 702818 - 1000);
-assert.equal(s.unpaid_cents, 632818 + 27000); // a fatura do exemplo já está paga
+assert.equal(s.unpaid_cents, 632818); // a fatura do exemplo já está paga
 assert.equal(s.interest_cents, 2000); // R$20 de juros embutidos nesta parcela
 // a divisão por categoria continua mostrando tudo o que foi comprado no mês
 assert.deepEqual(s.by_category, [{ category: "Lazer", cents: 9000 }, { category: "Mercado", cents: 1000 }]);
 // fatura em aberto entra no «a pagar»
 const open = summarizeWithCards(incomes, septBills, [], [septInvoice], "2026-09", sept1);
-assert.equal(open.unpaid_cents, 632818 + 27000 + 42000);
+assert.equal(open.unpaid_cents, 632818 + 69000);
 
 // --- cardPool: o que cabe no cartão é o que o mês seguinte tem livre ---
 // Setembro (05/09 a 04/10), dia 11 (20 dias restantes de 30). Outubro tem R$ 3.000 livres antes das

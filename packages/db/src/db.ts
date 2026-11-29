@@ -223,7 +223,7 @@ export async function getCategoryModel(userId: number): Promise<CategoryModel> {
  *  SSR page (admin.astro) and the client refetch (/api/month/[month]) hand to
  *  BudgetApp — they must not drift apart. */
 export async function getMonthView(userId: number, month: string, today: Date) {
-  const [snap, history, baselines, goals, cards, invoiceRows, wishlist] = await Promise.all([
+  const [snap, history, baselines, goals, cards, invoiceRows, wishlist, prevBills] = await Promise.all([
     getMonthSnapshot(userId, month),
     getSpendHistory(userId),
     getMonthlyBaselines(userId),
@@ -234,10 +234,15 @@ export async function getMonthView(userId: number, month: string, today: Date) {
     getCards(userId),
     getInvoiceRows(userId, month),
     getWishlist(userId),
+    // The invoices due this month are made of last month's card bills.
+    sql<DbBill[]>`select id, month, name, category, category_source, planned_cents, actual_cents,
+                         paid, pay_method, installment_current, installment_total,
+                         due_day, recurring, sort_order, card_id, principal_cents
+                  from bills where user_id = ${userId} and month = ${prevMonth(month)} and card_id is not null`,
   ]);
   const meat = await getMeat(userId, month, snap.bills);
   const invoices: Invoice[] = cards.map((c: Card) =>
-    deriveInvoice(c, month, history, snap.bills, invoiceRows.find((r) => r.card_id === c.id) ?? null),
+    deriveInvoice(c, month, history, [...prevBills], invoiceRows.find((r) => r.card_id === c.id) ?? null),
   );
   // Regime de fatura (cards.ts): the invoices due this month are in Contas, and a
   // card purchase only weighs in the month its invoice is due.
@@ -306,7 +311,7 @@ export async function getMonthView(userId: number, month: string, today: Date) {
       projection, anomalies: anoms, forecast: fc, pace: pace(hero, month, today),
       // Unpaid invoices count as open bills, due on their card's day.
       lines: insights(hero, [
-        ...snap.bills,
+        ...snap.bills.filter((b) => b.card_id == null), // as contas no cartão vencem na fatura do mês seguinte
         ...invoices.filter((i) => i.due_cents > 0).map((i) => ({
           planned_cents: i.due_cents, actual_cents: null, paid: i.paid,
           due_day: cards.find((c) => c.id === i.card_id)?.due_day ?? null,
@@ -314,6 +319,12 @@ export async function getMonthView(userId: number, month: string, today: Date) {
       ], projection, anoms, fc, month, today, { pool_month: pool?.month }),
     },
   };
+}
+
+function prevMonth(month: string): string {
+  const [y, m] = month.split("-").map(Number);
+  const d = new Date(y, m - 2, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 }
 
 function nextMonth(month: string): string {
@@ -338,14 +349,15 @@ async function getCardPool(
   let next_before_cents: number;
   if (projected) {
     const income = snap.incomes.reduce((a, i) => a + i.amount_cents, 0);
-    next_before_cents = income - forecast(snap.bills, income, [], [], month, 1)[0].committed_cents;
+    // Só as contas sem cartão pesam no próprio mês; as do cartão entram na fatura de `next`.
+    next_before_cents = income - forecast(snap.bills.filter((b) => b.card_id == null), income, [], [], month, 1)[0].committed_cents;
   } else {
     next_before_cents = nextSnap.incomes.reduce((a, i) => a + i.amount_cents, 0)
-      - nextSnap.bills.reduce((a, b) => a + cost(b), 0)
+      - nextSnap.bills.filter((b) => b.card_id == null).reduce((a, b) => a + cost(b), 0)
       - nextSnap.spends.filter((s) => s.card_id == null).reduce((a, s) => a + s.amount_cents, 0);
   }
   const next_due_cents = cards
-    .map((c) => deriveInvoice(c, next, history, projected ? [] : nextSnap.bills, nextRows.find((r) => r.card_id === c.id) ?? null))
+    .map((c) => deriveInvoice(c, next, history, snap.bills, nextRows.find((r) => r.card_id === c.id) ?? null))
     .reduce((a, i) => a + i.due_cents, 0);
   const byId = new Map(cards.map((c) => [c.id, c]));
   const landing = history.filter((s) => {

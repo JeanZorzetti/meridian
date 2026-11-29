@@ -14,6 +14,10 @@
 //   - cardPool(): «quanto ainda cabe no cartão». A compra de hoje cai na fatura
 //     do mês seguinte, então o que limita o gasto de hoje é o que o mês seguinte
 //     tem livre depois das contas dele.
+// CONTAS NO CARTÃO (2026-11-29). As contas do mês marcadas com um cartão
+// (card_id) não pesam no mês delas: caem na fatura que vence no mês seguinte.
+// Então o «Comprometido» de um mês é só o que vence nele — as faturas (formadas
+// pelas contas e compras do mês anterior) mais as contas sem cartão, pagas à vista.
 // Cada compra é contada uma vez só, no mês da fatura. Sem cartão nenhum, as
 // duas funções devolvem exatamente o que summarize() devolvia.
 
@@ -54,7 +58,7 @@ export interface Invoice {
   card_label: string;
   month: string; // 'YYYY-MM' — mês do vencimento
   itemized_cents: number; // daily_spends tagged with this card, bucketed by invoiceMonth()
-  installments_cents: number; // bills tagged with this card, due this month
+  installments_cents: number; // bills tagged with this card, listed the month BEFORE this invoice's due month
   reserve_cents: number;
   expected_cents: number; // itemized + installments + reserve — before the extrato arrives
   total_cents: number | null; // the real extrato total, once known
@@ -62,9 +66,8 @@ export interface Invoice {
   unitemized_cents: number | null; // total − itemized − installments; null until total_cents exists
   limit_cents: number | null;
   used_cents: number; // total_cents ?? expected_cents — the limit gauge's numerator
-  // What this invoice adds to the month's Contas beyond the card bills already
-  // listed there (used − installments): the purchases, the reserve and whatever
-  // the extrato shows that nobody itemized.
+  // What this invoice adds to the month's Contas. The card bills sit in the month
+  // before, so nothing is listed here to subtract: it is the whole used_cents.
   due_cents: number;
 }
 
@@ -105,12 +108,12 @@ export function interestOf(
   return { total_cents, per_installment_cents: Math.round(total_cents / n) };
 }
 
-/** A card's invoice for `month`, built entirely from rows that already exist.
+/** A card's invoice due in `month`, built entirely from rows that already exist.
  *  `spends` should be the user's full spend history (not just this month's) —
  *  a purchase near the closing day can belong to a different calendar month
  *  than the invoice it lands in, so bucketing needs invoiceMonth() over more
- *  than one month of data. `bills` only needs the viewed month's rows: a
- *  bill's `month` already IS its due month, unlike a spend's `spent_on`. */
+ *  than one month of data. `bills` only needs the rows of the month BEFORE
+ *  `month`: a card bill listed in M is charged on the invoice due in M+1. */
 export function deriveInvoice(
   card: Card,
   month: string,
@@ -122,7 +125,7 @@ export function deriveInvoice(
     .filter((s) => s.card_id === card.id && invoiceMonth(s.spent_on, card.closing_day, card.due_day) === month)
     .reduce((a, s) => a + s.amount_cents, 0);
   const installments_cents = bills
-    .filter((b) => b.card_id === card.id && b.month === month)
+    .filter((b) => b.card_id === card.id && b.month === addMonths(month, -1))
     .reduce((a, b) => a + billCost(b), 0);
   const expected_cents = itemized_cents + installments_cents + card.reserve_cents;
   const total_cents = invoiceRow?.total_cents ?? null;
@@ -141,17 +144,17 @@ export function deriveInvoice(
     unitemized_cents: total_cents == null ? null : total_cents - itemized_cents - installments_cents,
     limit_cents: card.limit_cents,
     used_cents,
-    due_cents: used_cents - installments_cents,
+    due_cents: used_cents,
   };
 }
 
-type CreditBill = Bill & { installment_total: number | null; principal_cents: number | null };
+type CreditBill = Bill & { installment_total: number | null; principal_cents: number | null; card_id?: number | null };
 
 /** The month's cash, with the cards in it: what is due in `month` and what is
  *  left after paying it.
- *  - Every invoice due in the month joins Contas for its `due_cents`. The card
- *    bills (parcelas, assinaturas marked with a card) are already rows in
- *    `bills`; due_cents is the invoice minus those, so nothing counts twice.
+ *  - Every invoice due in the month joins Contas for its `due_cents`. The bills
+ *    marked with a card are charged on the NEXT month's invoice, so they stay out
+ *    of this month's committed; only the bills with no card count here.
  *  - Only cash spends (no card) reduce the month on the day they happen. A card
  *    purchase is inside the invoice of the month it lands in.
  *  - by_category stays every purchase MADE in the month, card or not: that panel
@@ -168,7 +171,8 @@ export function summarizeWithCards(
 ): Summary {
   const lines: Bill[] = invoices.map((i) => ({ planned_cents: i.due_cents, actual_cents: null, paid: i.paid }));
   const cash = spends.filter((s) => s.card_id == null);
-  const base = summarize(incomes, [...bills, ...lines], cash, month, today);
+  const cashBills = bills.filter((b) => b.card_id == null);
+  const base = summarize(incomes, [...cashBills, ...lines], cash, month, today);
   return {
     ...base,
     by_category: summarize([], [], spends, month, today).by_category,

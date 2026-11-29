@@ -558,11 +558,10 @@ function BillsPanel({ month, groups, incomes, cards, invoices, act }: {
                   <span className="text-muted-foreground shrink-0 text-[10px]">{inv.total_cents != null ? "manual" : "pelos gastos lançados"}</span>
                 </div>
                 <div className="shrink-0 pr-[2.25rem]">
-                  {/* Editável: o valor digitado é o que a fatura soma em Contas. Guarda como extrato
-                      (total = digitado + parcelas do cartão já listadas abaixo, que due_cents não conta). */}
+                  {/* Editável: o valor digitado é a fatura inteira, guardada como extrato. */}
                   <MoneyInput cents={inv.due_cents} className="w-28"
                     onCommit={(c) => act(() => api("/api/invoices", "POST",
-                      { card_id: inv.card_id, month, total_cents: c + inv.installments_cents, paid: inv.paid }))} />
+                      { card_id: inv.card_id, month, total_cents: c, paid: inv.paid }))} />
                 </div>
               </div>
             );
@@ -903,7 +902,7 @@ function InvoiceRow({ invoice: inv, month, act }: {
       </div>
       <div className="text-muted-foreground mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">
         <span>itemizado <span className="tnum text-foreground">{centsToBRL(inv.itemized_cents)}</span></span>
-        <span>parcelas <span className="tnum text-foreground">{centsToBRL(inv.installments_cents)}</span></span>
+        <span>contas do mês anterior <span className="tnum text-foreground">{centsToBRL(inv.installments_cents)}</span></span>
         {inv.reserve_cents > 0 && <span>reserva <span className="tnum text-foreground">{centsToBRL(inv.reserve_cents)}</span></span>}
         <span>previsto <span className="tnum text-foreground">{centsToBRL(inv.expected_cents)}</span></span>
       </div>
