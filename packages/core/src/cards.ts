@@ -24,7 +24,7 @@
 // casa financiou no cartão pessoal. O aporte do mês abate as faturas que vencem
 // nele (nunca abaixo de zero: aporte maior que as faturas não vira entrada).
 
-import { cycleEnd, cycleStart, dayOfCycle, daysInMonth, daysRemaining, summarize, type Bill, type Income, type Spend, type Summary } from "./budget.ts";
+import { billCost, cycleEnd, cycleStart, dayOfCycle, daysInMonth, daysRemaining, summarize, type Bill, type Income, type Spend, type Summary } from "./budget.ts";
 
 export interface Card {
   id: number;
@@ -46,6 +46,7 @@ export interface CardBill {
   month: string; // 'YYYY-MM' — the due month, already explicit (mirrors budget.ts's Bill)
   planned_cents: number;
   actual_cents: number | null;
+  installment_current?: number | null; // 0 = 1ª parcela só no mês seguinte: fica fora desta fatura
   installment_total: number | null;
   principal_cents: number | null;
 }
@@ -90,9 +91,6 @@ export function invoiceMonth(spent_on: string, closing_day: number, due_day: num
   if (day > closing_day) m = addMonths(m, 1);
   return due_day > closing_day ? m : addMonths(m, 1);
 }
-
-const billCost = (b: { planned_cents: number; actual_cents: number | null }) =>
-  b.actual_cents ?? b.planned_cents;
 
 /** Interest embedded in one bill row of a financed purchase (PIX no crédito
  *  parcelado, compra parcelada com juros). `principal_cents` is what actually
@@ -193,7 +191,7 @@ export function summarizeWithCards(
     // The liquidity view and the committed total are now the same number: the
     // invoices are in Contas. The field stays so the payload keeps its shape.
     cash_out_cents: base.committed_cents,
-    interest_cents: bills.reduce((a, b) => a + interestOf(b).per_installment_cents, 0),
+    interest_cents: bills.reduce((a, b) => a + (b.installment_current === 0 ? 0 : interestOf(b).per_installment_cents), 0),
     card_spent_cents: spends.reduce((a, s) => a + (s.card_id == null ? 0 : s.amount_cents), 0),
   };
 }

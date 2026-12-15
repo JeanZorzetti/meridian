@@ -2,7 +2,7 @@
 // the plain-text lines the UI shows. Pure — no I/O, integer cents throughout.
 // Every number here is arithmetic over the user's own rows; nothing is generated.
 
-import { centsToBRL, cycleMonthOf, dayOfCycle, dueDateIn, type Bill, type Spend, type Summary } from "./budget.ts";
+import { billCost, centsToBRL, cycleMonthOf, dayOfCycle, dueDateIn, type Bill, type Spend, type Summary } from "./budget.ts";
 
 export interface InsightBill extends Bill {
   due_day?: number | null;
@@ -200,6 +200,7 @@ function billCostIn(b: ForecastBill, k: number): number {
   if (!b.recurring) return 0;
   const { installment_current: cur, installment_total: tot } = b;
   if (cur != null && tot != null && cur + k > tot) return 0; // paid off by then
+  if (cur === 0 && k === 0) return 0; // parcela 0/N: a 1ª vence no mês seguinte
   return b.planned_cents;
 }
 
@@ -435,9 +436,10 @@ export function insights(
     if (pct >= 30) lines.push(`${top.category} concentra ${pct}% dos gastos do mês (${centsToBRL(top.cents)}).`);
   }
 
-  const unpaid = bills.filter((b) => !b.paid);
+  // Parcela 0/N não vence neste mês: não é conta em aberto.
+  const unpaid = bills.filter((b) => !b.paid && billCost(b) > 0);
   if (unpaid.length) {
-    const total = unpaid.reduce((a, b) => a + (b.actual_cents ?? b.planned_cents), 0);
+    const total = unpaid.reduce((a, b) => a + billCost(b), 0);
     // Only count a bill as "next" if it hasn't come due yet; for a month that
     // isn't the current one every due date still counts. Due days are placed
     // inside the financial month (dia 3 de «novembro» cai em dezembro) so they

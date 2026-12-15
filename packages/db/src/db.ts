@@ -1,5 +1,5 @@
 import postgres from "postgres";
-import { cycleMonthOf, streak, type MonthLedger } from "@meridian/core/budget";
+import { billCost, cycleMonthOf, streak, type MonthLedger } from "@meridian/core/budget";
 import { buildModel, type CategoryModel } from "@meridian/core/categorize";
 import { anomalies, forecast, goalProgress, insights, pace, project, type Goal } from "@meridian/core/insights";
 import { cutPanel, meatBudgetCents, meatTotals, type MeatCut, type MeatPurchase, type MeatTarget } from "@meridian/core/meat";
@@ -195,7 +195,7 @@ export async function getMonthlyBaselines(userId: number): Promise<MonthBaseline
       select month, coalesce(sum(amount_cents),0)::int as cents
       from incomes where user_id = ${userId} group by month`,
     sql<{ month: string; cents: number }[]>`
-      select month, coalesce(sum(coalesce(actual_cents, planned_cents)),0)::int as cents
+      select month, coalesce(sum(case when installment_current = 0 then 0 else coalesce(actual_cents, planned_cents) end),0)::int as cents
       from bills where user_id = ${userId} group by month`,
   ]);
   const byMonth = new Map<string, MonthBaseline>();
@@ -356,7 +356,6 @@ async function getCardPool(
     getMonthSnapshot(userId, next), getInvoiceRows(userId, next), getAporte(userId, next),
   ]);
   const projected = nextSnap.bills.length === 0 && nextSnap.incomes.length === 0;
-  const cost = (b: { planned_cents: number; actual_cents: number | null }) => b.actual_cents ?? b.planned_cents;
 
   let next_before_cents: number;
   if (projected) {
@@ -365,7 +364,7 @@ async function getCardPool(
     next_before_cents = income - forecast(snap.bills.filter((b) => b.card_id == null), income, [], [], month, 1)[0].committed_cents;
   } else {
     next_before_cents = nextSnap.incomes.reduce((a, i) => a + i.amount_cents, 0)
-      - nextSnap.bills.filter((b) => b.card_id == null).reduce((a, b) => a + cost(b), 0)
+      - nextSnap.bills.filter((b) => b.card_id == null).reduce((a, b) => a + billCost(b), 0)
       - nextSnap.spends.filter((s) => s.card_id == null).reduce((a, s) => a + s.amount_cents, 0);
   }
   const nextInvoices = cards

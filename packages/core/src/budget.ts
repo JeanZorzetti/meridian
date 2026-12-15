@@ -9,6 +9,15 @@ export interface Bill {
   planned_cents: number;
   actual_cents: number | null;
   paid: boolean;
+  installment_current?: number | null;
+}
+
+/** O que uma conta pesa no mês dela. Parcela 0/N é compra feita agora cuja 1ª
+ *  parcela vence no mês seguinte: aparece na lista, mas pesa zero até o rollover
+ *  a transformar em 1/N (2026-12-14). */
+export function billCost(b: { planned_cents: number; actual_cents: number | null; installment_current?: number | null }): number {
+  if (b.installment_current === 0) return 0;
+  return b.actual_cents ?? b.planned_cents;
 }
 
 export interface Spend {
@@ -230,7 +239,6 @@ export function summarize(
   today: Date,
 ): Summary {
   const income_cents = incomes.reduce((a, i) => a + i.amount_cents, 0);
-  const billCost = (b: Bill) => (b.actual_cents == null ? b.planned_cents : b.actual_cents);
   const committed_cents = bills.reduce((a, b) => a + billCost(b), 0);
   const sobra_cents = income_cents - committed_cents;
   const spent_cents = spends.reduce((a, s) => a + s.amount_cents, 0);

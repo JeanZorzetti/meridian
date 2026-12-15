@@ -13,7 +13,7 @@ export const GET: APIRoute = async ({ locals }) => {
   const [inc, bil, spe] = await Promise.all([
     sql`select month, sum(amount_cents)::int as cents from incomes
         where user_id = ${user.id} group by month`,
-    sql`select month, sum(coalesce(actual_cents, planned_cents))::int as cents from bills
+    sql`select month, sum(case when installment_current = 0 then 0 else coalesce(actual_cents, planned_cents) end)::int as cents from bills
         where user_id = ${user.id} group by month`,
     sql`select month, sum(amount_cents)::int as cents from daily_spends
         where user_id = ${user.id} group by month`,

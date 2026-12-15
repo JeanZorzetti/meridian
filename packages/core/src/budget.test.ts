@@ -176,4 +176,16 @@ assert.deepEqual(streak([], new Date(2026, 6, 9)), { days: 0, since: null, throu
   assert.equal(st.through, "2026-07-08");
 }
 
+// --- parcela 0/N: não pesa no mês, pesa a partir do seguinte ---
+{
+  const bills = [
+    { planned_cents: 10000, actual_cents: null, paid: false },
+    { planned_cents: 15000, actual_cents: null, paid: false, installment_current: 0 },
+    { planned_cents: 5000, actual_cents: null, paid: false, installment_current: 1 },
+  ];
+  const s = summarize([{ amount_cents: 100000 }], bills, [], "2026-12", new Date(2026, 11, 14));
+  assert.equal(s.committed_cents, 15000, "0/N fica fora; 1/N entra");
+  assert.equal(s.unpaid_cents, 15000);
+}
+
 console.log("budget.test.ts — all assertions passed ✓");

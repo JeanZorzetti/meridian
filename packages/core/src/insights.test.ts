@@ -312,4 +312,9 @@ assert.equal(categorize("qualquer coisa"), "Pessoal");
   assert.ok(!withFc.some((l) => l.startsWith("Agosto")), "no forecast line for the pool month");
   assert.ok(withFc.some((l) => l.startsWith("Setembro")), "later months keep their line");
 }
+{
+  // Parcela 0/2: nada neste mês, a parcela inteira no seguinte, e acaba em 2/2.
+  const f = forecast([fb(15000, true, 0, 2)], 750000, [], [], "2026-12", 3);
+  assert.deepEqual(f.map((m) => m.committed_cents), [15000, 15000, 0]);
+}
 console.log("insights: ok");

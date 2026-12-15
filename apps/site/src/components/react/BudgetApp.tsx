@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { brlToCents, centsToBRL, cycleEnd, cycleMonthOf, cycleStart, dayOfCycle, dueDateIn, type Streak, type Summary } from "@meridian/core/budget";
+import { billCost, brlToCents, centsToBRL, cycleEnd, cycleMonthOf, cycleStart, dayOfCycle, dueDateIn, type Streak, type Summary } from "@meridian/core/budget";
 import { CATEGORIES } from "@meridian/core/categorize";
 import type { Anomaly, GoalView, MonthForecast, Pace, Projection } from "@meridian/core/insights";
 import { interestOf, invoiceMonth, type CardPool } from "@meridian/core/cards";
@@ -594,7 +594,7 @@ function BillsPanel({ month, groups, incomes, cards, invoices, aporte, aporteApp
       )}
 
       {groups.map(([cat, bills]) => {
-        const subtotal = bills.reduce((a, b) => a + (b.actual_cents ?? b.planned_cents), 0);
+        const subtotal = bills.reduce((a, b) => a + billCost(b), 0);
         // By when each bill falls inside the financial month, not by the number:
         // dia 3 vem depois do dia 28, porque o mês vira no dia 5.
         const dueKey = (d: number | null) => (d == null ? "9999" : dueDateIn(month, d));
@@ -661,9 +661,13 @@ function BillRow({ bill: b, month, cards, act }: {
           className="flex min-w-0 flex-1 items-center gap-2 text-left" title="editar detalhes">
           <span className={`truncate text-sm ${b.paid ? "text-muted-foreground line-through" : ""}`}>{b.name}</span>
           {b.installment_current != null && b.installment_total != null && (
-            <span className="border-border tnum text-muted-foreground shrink-0 rounded-full border px-1.5 text-[10px]">
+            <span className="border-border tnum text-muted-foreground shrink-0 rounded-full border px-1.5 text-[10px]"
+              title={b.installment_current === 0 ? "Parcela 0: não pesa neste mês; a 1ª vence no mês seguinte." : undefined}>
               {b.installment_current}/{b.installment_total}
             </span>
+          )}
+          {b.installment_current === 0 && (
+            <span className="text-muted-foreground shrink-0 text-[10px]">começa no mês seguinte</span>
           )}
           {badge && (
             <span className={`shrink-0 rounded-full border px-1.5 text-[10px] ${
@@ -682,7 +686,7 @@ function BillRow({ bill: b, month, cards, act }: {
 
         {/* edits whichever value the math actually uses; the editor below splits them */}
         <MoneyInput cents={effective}
-          className={`w-28 ${reconciled ? (b.actual_cents! > b.planned_cents ? "text-destructive" : "text-primary") : ""}`}
+          className={`w-28 ${b.installment_current === 0 ? "opacity-50" : ""} ${reconciled ? (b.actual_cents! > b.planned_cents ? "text-destructive" : "text-primary") : ""}`}
           onCommit={(c) => act(() => api(`/api/bills/${b.id}`, "PATCH",
             b.actual_cents != null ? { actual_cents: c } : { planned_cents: c }))} />
 
