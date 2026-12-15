@@ -112,6 +112,13 @@ function posInt(s: string): number | null {
 // Every call site below writes the route as the app knows it ("/api/month/…").
 // The base path is added here, in one place: Next does not rewrite fetch URLs,
 // and a bare "/api/…" would leave this app and land on the Astro site.
+// The current parcela may be 0: the purchase was made but its 1st parcela only
+// lands next month (budget.ts billCost). Blank still means "1".
+function parcelaAtual(s: string): number {
+  if (s.trim() === "") return 1;
+  const n = Math.trunc(Number(s));
+  return Number.isFinite(n) && n >= 0 ? n : 1;
+}
 async function api(url: string, method = "GET", body?: unknown) {
   const res = await fetch(appPath(url), {
     method,
@@ -728,7 +735,7 @@ function BillEditor({ bill: b, cards, act }: {
   const [tot, setTot] = useState(b.installment_total?.toString() ?? "");
   const commitInstallment = () => {
     const total = posInt(tot);
-    const current = total ? Math.min(total, posInt(cur) ?? 1) : null;
+    const current = total ? Math.min(total, parcelaAtual(cur)) : null;
     if (current !== b.installment_current || total !== b.installment_total) {
       patch({ installment_current: current, installment_total: total });
     }
@@ -824,7 +831,7 @@ function AddBill({ month, onDone, act }: {
   const submit = () => {
     if (!name.trim()) return;
     const total = posInt(tot);
-    const current = total ? Math.min(total, posInt(cur) ?? 1) : null;
+    const current = total ? Math.min(total, parcelaAtual(cur)) : null;
     // No category sent -> the server infers it from the name (src/lib/categorize.ts).
     act(() => api("/api/bills", "POST", {
       month, name: name.trim(), category: cat.trim() || null, planned_cents: brlToCents(value),
