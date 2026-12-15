@@ -7,13 +7,14 @@
   "exports": {
     ".": "./src/db.ts",
     "./auth": "./src/auth.ts",
-    "./meat": "./src/meat.ts"
+    "./meat": "./src/meat.ts",
+    "./assistente": "./src/assistente.ts"
   },
   "dependencies": {
     "@meridian/core": "*",
     "postgres": "^3.4.9"
   },
   "scripts": {
-    "test": "node migrate.test.mjs"
+    "test": "node migrate.test.mjs && node --experimental-strip-types src/assistente.test.ts"
   }
 }
